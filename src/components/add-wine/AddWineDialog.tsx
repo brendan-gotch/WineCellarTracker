@@ -312,13 +312,14 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
         enrichFailed: false,
         formData: parsed,
         userEdited: false,
-        expanded: true,
+        expanded: wines.length === 0,
         saved: false,
         duplicate: findDuplicate(existingWines, parsed.winery, parsed.wine_name, parsed.vintage),
       }
 
-      // Collapse previously scanned entries, append the new one, and let it expand
-      setWines(prev => [...prev.map(e => ({ ...e, expanded: false })), entry])
+      // Append the new entry without disturbing any entry the reviewer already has open —
+      // collapsing everyone else out from under them is what made the list jump/scroll unpredictably
+      setWines(prev => [...prev, entry])
       setScanLoading(false)
 
       // Step 2: Enrich this entry in the background — reviewer can keep scanning meanwhile
@@ -531,7 +532,10 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>
             {mode === 'choose' && 'Add Wine'}
