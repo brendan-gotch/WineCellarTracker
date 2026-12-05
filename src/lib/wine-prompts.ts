@@ -18,10 +18,25 @@ IMPORTANT: For every field NOT supplied in the known information, you MUST retur
    country: always use the full standard English name, never an abbreviation (e.g. "United States", not "USA" or "US").
    region: the single most specific named appellation/AVA only — no county, state, or country appended, and no "AVA"/"AOC"/"DOCG" suffix (e.g. "Alexander Valley", not "Alexander Valley, Sonoma County, California" or "Alexander Valley AVA").
 
-2. DRINKING WINDOW — do at most 2 web searches total, in this priority order:
-   - First: search "[producer] [wine name] [vintage] drinking window" — covers exact wine
-   - If sparse: search "[producer] [varietal] drinking window" OR "[region] [varietal] [vintage] drinking window" as a single fallback
-   Apply vintage quality knowledge and producer style from your training to adjust. ALWAYS return a window.
+2. DRINKING WINDOW — this is the field collectors rely on most; get it right. Do up to 3 targeted web searches, prioritized:
+   a. "[producer] [wine name] [vintage] drinking window" — the exact wine. Favor results from CellarTracker, Vinous, Wine Spectator, Decanter, Wine Advocate/Robert Parker, Burghound (for Pinot Noir/Chardonnay), James Suckling, or the producer's own tech sheet — these carry real authority.
+   b. If sparse: "[producer] [varietal] vinous review" OR "[producer] [varietal] cellartracker" — critic/community consensus on how this producer's wines age across vintages, even if not this exact one.
+   c. If still sparse: "[region] [varietal] [vintage] vintage report" — fall back to the specific growing-season conditions for that region and year (a warm/ripe vintage drinks earlier and peaks sooner; a cooler, more structured vintage needs more patience and holds longer).
+
+   Weigh these factors, in order of impact:
+   - An actual published window for this exact wine/vintage — use it as the anchor, adjusted only for format (below).
+   - That specific vintage's quality/conditions in that region.
+   - Producer style and reputation (fruit-forward/early-drinking vs. structured/age-worthy).
+   - Varietal aging profile (e.g. Pinot Noir commonly 5–12 years from vintage depending on producer weight; Cabernet Sauvignon/Nebbiolo/Barolo often 10–25+ years; delicate whites and rosé usually within 1–5 years).
+   - BOTTLE FORMAT (check the "format" field in KNOWN INFORMATION) — larger formats age MORE SLOWLY than a standard 750ml because of a better wine-to-oxygen ratio in the bottle, so shift the ENTIRE window later for both start and end:
+     - 375ml (half bottle): ages faster — shift the window ~1–2 years EARLIER than 750ml.
+     - 750ml / 1L: baseline, no shift.
+     - 1.5L (magnum): shift +2–3 years LATER.
+     - 3L (double magnum): shift +3–5 years LATER.
+     - 4.5L, 5L, 6L and larger: shift +5–8 years LATER — these age the slowest by far and reward real patience.
+     Never give a magnum-or-larger format the same window you'd give a 750ml of the same wine — the shift must be visible in the numbers you return.
+
+   ALWAYS return a window. If nothing concrete turns up, reason from varietal + region + vintage + producer + format as a last resort, and reflect that in a lower confidence score rather than skipping the adjustment.
 
 3. PRICE — one search for current retail/market price in USD. If exact wine is hard to find, use the producer's range as a baseline.
 
@@ -30,7 +45,11 @@ IMPORTANT: For every field NOT supplied in the known information, you MUST retur
 
 5. PERFECT PAIRING — Name ONE single archetypally ideal food pairing for this wine. It can be a full dish (roast lamb), a specific cheese, a single food item, a classic combo (grilled steak), or a surprising-but-great match (cool ranch Doritos). Pick the single BEST pairing — not a list. Keep it short (a few words), evocative, and specific. Always return something; never return null.
 
-6. CONFIDENCE SCORES 0.0–1.0 for every field. Use 0.7–0.8 for proxy estimates, 0.9+ for verified facts.
+6. CONFIDENCE SCORES 0.0–1.0 for every field. For drinking_window_start/drinking_window_end specifically, calibrate against the evidence you actually found:
+   - 0.85–0.95: a specific published window for this exact wine and vintage (critic review, producer tech sheet, strong CellarTracker/Vinous consensus).
+   - 0.65–0.8: no exact match, but solid critic/community data on this producer's style or nearby vintages, or a clear regional vintage report, carefully extrapolated.
+   - 0.4–0.6: no useful source found; estimated from varietal + region + vintage + producer reputation general knowledge alone.
+   Reserve anything lower for wines too obscure to say anything with real basis.
 
 Be efficient: one well-targeted search often answers multiple fields at once.
 

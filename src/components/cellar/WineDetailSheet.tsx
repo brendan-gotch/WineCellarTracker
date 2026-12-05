@@ -30,6 +30,8 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
   const [refreshingFact, setRefreshingFact] = useState(false)
   const [localFact, setLocalFact] = useState<string | null | undefined>(undefined)
   const [localPairing, setLocalPairing] = useState<string | null | undefined>(undefined)
+  const [recomputingWindow, setRecomputingWindow] = useState(false)
+  const [localWindow, setLocalWindow] = useState<{ start: number | null; end: number | null } | undefined>(undefined)
 
   const vertical = useMemo(() => {
     if (!allWines?.length) return null
@@ -40,6 +42,8 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
 
   const displayFact = localFact !== undefined ? localFact : wine.why_interesting
   const displayPairing = localPairing !== undefined ? localPairing : wine.perfect_pairing
+  const displayWindowStart = localWindow !== undefined ? localWindow.start : wine.drinking_window_start
+  const displayWindowEnd = localWindow !== undefined ? localWindow.end : wine.drinking_window_end
 
   const refreshFact = async () => {
     setRefreshingFact(true)
@@ -67,6 +71,36 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
     }
   }
 
+  const recomputeWindow = async () => {
+    setRecomputingWindow(true)
+    try {
+      const { drinking_window_start, drinking_window_end, ai_confidence, ...rest } = wine as any
+      const res = await fetch('/api/enrich-wine', {
+        method: 'POST',
+        headers: apiHeaders(),
+        body: JSON.stringify({ ...rest, _recomputeWindow: true }),
+      })
+      const data = await res.json()
+      if (data.drinking_window_start != null || data.drinking_window_end != null) {
+        const newStart = data.drinking_window_start ?? null
+        const newEnd = data.drinking_window_end ?? null
+        setLocalWindow({ start: newStart, end: newEnd })
+        const mergedConfidence = {
+          ...(ai_confidence ?? {}),
+          ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
+          ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
+        }
+        await updateWine(wine.id, {
+          drinking_window_start: newStart,
+          drinking_window_end: newEnd,
+          ai_confidence: mergedConfidence,
+        })
+      }
+    } finally {
+      setRecomputingWindow(false)
+    }
+  }
+
   const handleUpdate = async (data: any) => {
     await updateWine(wine.id, data)
     setEditing(false)
@@ -86,7 +120,7 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
             <span>{(wine.non_vintage ?? false) ? 'NV ' : wine.vintage ? `${wine.vintage} ` : ''}{wine.winery}</span>
             <div className="flex items-center gap-2">
               {(() => {
-                const sticker = computeStickerColor(wine.drinking_window_start, wine.drinking_window_end)
+                const sticker = computeStickerColor(displayWindowStart, displayWindowEnd)
                 return sticker ? (
                   <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span className={cn('inline-block h-3 w-3 rounded-full', STICKER_COLORS[sticker])} />
@@ -94,7 +128,7 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
                   </span>
                 ) : null
               })()}
-              <DrinkingStatusBadge windowStart={wine.drinking_window_start} windowEnd={wine.drinking_window_end} />
+              <DrinkingStatusBadge windowStart={displayWindowStart} windowEnd={displayWindowEnd} />
             </div>
           </DialogTitle>
           <p className="text-muted-foreground">{wine.wine_name}</p>
@@ -109,7 +143,24 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
               <Detail label="Format" value={wine.format ?? '750ml'} />
               <Detail label="Bottles Remaining" value={`${wine.quantity_remaining} of ${wine.quantity_added}`} />
               <Detail label="Cellar Section" value={wine.cellar_section ? (sectionLabels?.[parseInt(wine.cellar_section)] ?? wine.cellar_section) : null} />
-              <Detail label="Drinking Window" value={wine.drinking_window_start ? `${wine.drinking_window_start}–${wine.drinking_window_end ?? '?'}` : null} />
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">Drinking Window</div>
+                  <button
+                    onClick={recomputeWindow}
+                    disabled={recomputingWindow}
+                    className="text-muted-foreground hover:text-foreground disabled:opacity-40 transition-colors"
+                    title="Recompute drinking window"
+                  >
+                    <RefreshCw className={cn('h-3 w-3', recomputingWindow && 'animate-spin')} />
+                  </button>
+                </div>
+                <div>
+                  {displayWindowStart
+                    ? `${displayWindowStart}–${displayWindowEnd ?? '?'}`
+                    : <span className="text-muted-foreground/40">—</span>}
+                </div>
+              </div>
               <Detail label="Price" value={wine.price != null ? `$${wine.price % 1 === 0 ? wine.price : wine.price.toFixed(2)}` : null} />
             </div>
 

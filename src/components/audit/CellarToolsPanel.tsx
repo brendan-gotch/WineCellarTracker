@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Loader2, RefreshCw, Sparkles, MapPinned } from 'lucide-react'
-import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization } from '@/actions/wines'
+import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization, updateWine } from '@/actions/wines'
 import { apiHeaders } from '@/lib/api-auth'
 import type { Wine } from '@/db/schema'
 
@@ -221,6 +221,80 @@ function RefreshFactsTool({ wines }: { wines: Wine[] }) {
   )
 }
 
+function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
+  const [state, setState] = useState<'idle' | 'running' | 'done'>('idle')
+  const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [errors, setErrors] = useState(0)
+  const [changed, setChanged] = useState(0)
+
+  const run = async () => {
+    const activeWines = wines.filter(w => w.quantity_remaining > 0)
+    setState('running')
+    setProgress({ done: 0, total: activeWines.length })
+    setErrors(0)
+    setChanged(0)
+
+    const CONCURRENCY = 2
+    for (let i = 0; i < activeWines.length; i += CONCURRENCY) {
+      await Promise.all(activeWines.slice(i, i + CONCURRENCY).map(async (wine) => {
+        try {
+          const { drinking_window_start, drinking_window_end, ai_confidence, ...rest } = wine as any
+          const res = await fetch('/api/enrich-wine', {
+            method: 'POST',
+            headers: apiHeaders(),
+            body: JSON.stringify({ ...rest, _recomputeWindow: true }),
+          })
+          const data = await res.json()
+          if (data.drinking_window_start != null || data.drinking_window_end != null) {
+            const newStart = data.drinking_window_start ?? null
+            const newEnd = data.drinking_window_end ?? null
+            if (newStart !== drinking_window_start || newEnd !== drinking_window_end) {
+              const mergedConfidence = {
+                ...(ai_confidence ?? {}),
+                ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
+                ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
+              }
+              await updateWine(wine.id, { drinking_window_start: newStart, drinking_window_end: newEnd, ai_confidence: mergedConfidence })
+              setChanged(c => c + 1)
+            }
+          }
+        } catch {
+          setErrors(e => e + 1)
+        }
+        setProgress(p => ({ ...p, done: p.done + 1 }))
+      }))
+    }
+    setState('done')
+  }
+
+  if (state === 'idle') return (
+    <Button variant="outline" onClick={run} className="flex items-center gap-2">
+      <RefreshCw className="h-4 w-4" /> Recompute All Drinking Windows
+    </Button>
+  )
+
+  if (state === 'running') return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Recomputing windows… {progress.done} / {progress.total}
+      </div>
+      <div className="w-full bg-muted rounded-full h-1.5">
+        <div
+          className="bg-primary h-1.5 rounded-full transition-all"
+          style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }}
+        />
+      </div>
+    </div>
+  )
+
+  return (
+    <p className="text-sm text-green-600 dark:text-green-400">
+      ✓ Done — {changed} window{changed === 1 ? '' : 's'} updated{errors > 0 ? `, ${errors} failed` : ''}.
+    </p>
+  )
+}
+
 export function CellarToolsPanel({ wines }: { wines: Wine[] }) {
   return (
     <div className="rounded-lg border border-border p-4 space-y-6">
@@ -233,6 +307,11 @@ export function CellarToolsPanel({ wines }: { wines: Wine[] }) {
         <div className="font-medium text-sm mb-1">Clean Up Country/Region Names</div>
         <div className="text-xs text-muted-foreground mb-3">Normalizes inconsistent country names (e.g. "USA" vs "United States") and collapses region names to just the specific appellation (e.g. "Alexander Valley, Sonoma County" → "Alexander Valley").</div>
         <GeoCleanupTool />
+      </div>
+      <div className="border-t border-border/50 pt-4">
+        <div className="font-medium text-sm mb-1">Recompute All Drinking Windows</div>
+        <div className="text-xs text-muted-foreground mb-3">Re-researches the drinking window for every wine using the improved format-aware logic (magnums and larger age more slowly). Worth running once after this update, especially if you have any larger-format bottles. Runs 2 at a time — may take a few minutes.</div>
+        <RecomputeWindowsTool wines={wines} />
       </div>
       <div className="border-t border-border/50 pt-4">
         <div className="font-medium text-sm mb-1">Refresh All "Why Interesting" Facts</div>

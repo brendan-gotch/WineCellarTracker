@@ -7,7 +7,7 @@ import { logSystemAlert } from '@/lib/alerts'
 import { getCollectionSummary } from '@/lib/collection-summary'
 import { getSession } from '@/lib/session'
 
-export const maxDuration = 120
+export const maxDuration = 180
 
 function extractJson(text: string): string | null {
   const blockMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/)
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   try {
     const message = await anthropic.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 2048,
+      max_tokens: 3072,
       tools: [{ type: 'web_search_20250305' as any, name: 'web_search' }],
       system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }] as any,
       messages: [{ role: 'user', content: userMessage }],
