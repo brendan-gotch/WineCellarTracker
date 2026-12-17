@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Loader2, RefreshCw, Sparkles, MapPinned } from 'lucide-react'
-import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization, updateWine } from '@/actions/wines'
+import { Loader2, RefreshCw, Sparkles, MapPinned, Copy } from 'lucide-react'
+import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization, updateWine, previewDuplicates, mergeDuplicates, type DuplicateCandidate } from '@/actions/wines'
 import { apiHeaders } from '@/lib/api-auth'
 import type { Wine } from '@/db/schema'
 
@@ -295,6 +295,89 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
   )
 }
 
+function DuplicatesTool() {
+  const [state, setState] = useState<'idle' | 'previewing' | 'preview' | 'applying' | 'done'>('idle')
+  const [groups, setGroups] = useState<Array<{ key: string; wines: DuplicateCandidate[] }>>([])
+  const [keepChoice, setKeepChoice] = useState<Record<string, string>>({})
+  const [mergedCount, setMergedCount] = useState(0)
+
+  const preview = async () => {
+    setState('previewing')
+    const result = await previewDuplicates()
+    setGroups(result)
+    // Default: keep whichever in each group has drank history, else the earliest-added
+    const defaults: Record<string, string> = {}
+    for (const g of result) {
+      const withLog = g.wines.find(w => w.hasLogEntries)
+      defaults[g.key] = (withLog ?? g.wines[0]).id
+    }
+    setKeepChoice(defaults)
+    setState('preview')
+  }
+
+  const apply = async () => {
+    setState('applying')
+    for (const g of groups) {
+      const keepId = keepChoice[g.key]
+      const mergeIds = g.wines.map(w => w.id).filter(id => id !== keepId)
+      await mergeDuplicates(keepId, mergeIds)
+    }
+    setMergedCount(groups.length)
+    setState('done')
+  }
+
+  const label = (w: DuplicateCandidate) =>
+    `${w.non_vintage ? 'NV' : w.vintage ?? '?'} · ${w.quantity_remaining} btl${w.quantity_remaining !== 1 ? 's' : ''}${w.price != null ? ` · $${w.price}` : ''} · added ${w.created_at.toLocaleDateString()}${w.hasLogEntries ? ' · has drink history' : ''}`
+
+  if (state === 'idle') return (
+    <Button variant="outline" onClick={preview} className="flex items-center gap-2">
+      <Copy className="h-4 w-4" /> Find Duplicate Wines
+    </Button>
+  )
+  if (state === 'previewing') return <Button variant="outline" disabled><Loader2 className="h-4 w-4 animate-spin mr-2" />Scanning cellar...</Button>
+  if (state === 'done') return (
+    <p className="text-sm text-green-600 dark:text-green-400">
+      ✓ Merged {mergedCount} duplicate group{mergedCount === 1 ? '' : 's'}.
+    </p>
+  )
+  if (state === 'applying') return <Button disabled><Loader2 className="h-4 w-4 animate-spin mr-2" />Merging...</Button>
+
+  if (state === 'preview') {
+    if (groups.length === 0) return <p className="text-sm text-muted-foreground">No duplicates found — your cellar looks clean.</p>
+    return (
+      <div className="space-y-4">
+        <p className="text-sm font-medium">{groups.length} possible duplicate{groups.length > 1 ? 's' : ''} found. Pick which bottle to keep in each — the others are merged into it (quantities combined, drink history preserved).</p>
+        <div className="space-y-3 max-h-72 overflow-y-auto">
+          {groups.map(g => (
+            <div key={g.key} className="rounded-lg border border-border p-3">
+              <div className="font-medium text-sm mb-2">{g.wines[0].winery} — {g.wines[0].wine_name}</div>
+              <div className="space-y-1.5">
+                {g.wines.map(w => (
+                  <label key={w.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="radio"
+                      name={`dup-${g.key}`}
+                      checked={keepChoice[g.key] === w.id}
+                      onChange={() => setKeepChoice(prev => ({ ...prev, [g.key]: w.id }))}
+                    />
+                    <span className="text-muted-foreground">{label(w)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setState('idle')}>Cancel</Button>
+          <Button onClick={apply}>Merge {groups.length} Group{groups.length > 1 ? 's' : ''}</Button>
+        </div>
+      </div>
+    )
+  }
+
+  return null
+}
+
 export function CellarToolsPanel({ wines }: { wines: Wine[] }) {
   return (
     <div className="rounded-lg border border-border p-4 space-y-6">
@@ -302,6 +385,11 @@ export function CellarToolsPanel({ wines }: { wines: Wine[] }) {
         <div className="font-medium text-sm mb-1">Re-assign Sections</div>
         <div className="text-xs text-muted-foreground mb-3">Run body-weight section rules against your cellar and preview what would move.</div>
         <ReassignTool />
+      </div>
+      <div className="border-t border-border/50 pt-4">
+        <div className="font-medium text-sm mb-1">Find Duplicate Wines</div>
+        <div className="text-xs text-muted-foreground mb-3">Finds wines that match on winery, name, vintage, and format — common after a batch save partially fails and gets re-run. Merges quantities and preserves drink history.</div>
+        <DuplicatesTool />
       </div>
       <div className="border-t border-border/50 pt-4">
         <div className="font-medium text-sm mb-1">Clean Up Country/Region Names</div>

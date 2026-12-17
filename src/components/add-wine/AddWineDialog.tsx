@@ -30,6 +30,7 @@ interface WineEntry {
   userEdited: boolean
   expanded: boolean
   saved: boolean
+  saveError: string | null
   duplicate: Wine | null
 }
 
@@ -86,6 +87,7 @@ function WineEntryRow({
           {wine.saved && <Check className="h-4 w-4 text-green-500 shrink-0" />}
           {wine.enriching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />}
           {wine.enrichFailed && !wine.enriching && <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />}
+          {wine.saveError && !wine.enriching && <AlertCircle className="h-4 w-4 text-destructive shrink-0" />}
           <div>
             <span className="font-medium">{wineEntryLabel(wine)}</span>
             {wine.duplicate && !wine.enriching && (
@@ -93,7 +95,8 @@ function WineEntryRow({
             )}
             {wine.enriching && <span className="text-xs text-muted-foreground ml-2">Enriching...</span>}
             {wine.enrichFailed && !wine.enriching && <span className="text-xs text-amber-500 ml-2">Enrichment incomplete</span>}
-            {wine.formData.varietal_blend && !wine.enriching && !wine.enrichFailed && (
+            {wine.saveError && !wine.enriching && <span className="text-xs text-destructive ml-2">Failed to save: {wine.saveError}</span>}
+            {wine.formData.varietal_blend && !wine.enriching && !wine.enrichFailed && !wine.saveError && (
               <span className="text-xs text-muted-foreground ml-2">{wine.formData.varietal_blend}</span>
             )}
           </div>
@@ -314,6 +317,7 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
         userEdited: false,
         expanded: wines.length === 0,
         saved: false,
+        saveError: null,
         duplicate: findDuplicate(existingWines, parsed.winery, parsed.wine_name, parsed.vintage),
       }
 
@@ -404,6 +408,7 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
           userEdited: false,
           expanded: i === 0,
           saved: false,
+          saveError: null,
           duplicate: findDuplicate(existingWines, w.winery, w.wine_name, w.vintage),
         }
       })
@@ -498,20 +503,31 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
 
   const handleSaveAll = async () => {
     setSavingAll(true)
+    let anyFailed = false
     try {
       for (const wine of wines) {
         if (wine.saved) continue
-        await createWine({
-          ...wine.formData,
-          ai_confidence: wine.enriched?.ai_confidence ?? null,
-        })
-        setWines(prev => prev.map(e => e.id === wine.id ? { ...e, saved: true } : e))
+        try {
+          await createWine({
+            ...wine.formData,
+            ai_confidence: wine.enriched?.ai_confidence ?? null,
+          })
+          setWines(prev => prev.map(e => e.id === wine.id ? { ...e, saved: true, saveError: null } : e))
+        } catch (err: any) {
+          anyFailed = true
+          setWines(prev => prev.map(e => e.id === wine.id ? { ...e, saveError: err?.message ?? 'Unknown error' } : e))
+        }
       }
-      handleClose()
+      // Only auto-close if every wine actually saved — a partial failure must stay
+      // visible so the reviewer doesn't re-scan/re-type the whole batch and double
+      // up the ones that already succeeded.
+      if (!anyFailed) handleClose()
     } finally {
       setSavingAll(false)
     }
   }
+
+  const failedSaveCount = wines.filter(w => w.saveError).length
 
   const handleManualSubmit = async (formData: any) => {
     // Enrichment already done by Claude; ensure user-typed values win
@@ -623,6 +639,13 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
               />
             ))}
 
+            {failedSaveCount > 0 && !savingAll && (
+              <div className="flex items-center gap-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-md text-sm text-red-800 dark:text-red-200">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {failedSaveCount} wine{failedSaveCount > 1 ? 's' : ''} failed to save — the rest saved fine. Fix and click Save All again to retry just the failed ones.
+              </div>
+            )}
+
             <div className="flex gap-2 pt-2">
               <Button variant="outline" onClick={() => { setWines([]); setMode('natural') }} className="shrink-0">← Edit</Button>
               <Button
@@ -630,7 +653,11 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
                 disabled={savingAll || wines.some(w => w.enriching)}
                 className="flex-1"
               >
-                {savingAll ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : `Save All ${wines.length} Wine${wines.length > 1 ? 's' : ''}`}
+                {savingAll
+                  ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</>
+                  : failedSaveCount > 0
+                    ? `Retry ${failedSaveCount} Failed`
+                    : `Save All ${wines.length} Wine${wines.length > 1 ? 's' : ''}`}
               </Button>
             </div>
           </div>
@@ -715,15 +742,27 @@ export function AddWineDialog({ open, onClose, sectionLabels, existingWines = []
             )}
 
             {wines.length > 0 ? (
-              <div className="flex gap-2 pt-2">
-                <Button variant="outline" onClick={() => setWines([])} className="shrink-0">Clear All</Button>
-                <Button
-                  onClick={handleSaveAll}
-                  disabled={savingAll || scanLoading || wines.some(w => w.enriching)}
-                  className="flex-1"
-                >
-                  {savingAll ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : `Save All ${wines.length} Wine${wines.length > 1 ? 's' : ''}`}
-                </Button>
+              <div className="space-y-2 pt-2">
+                {failedSaveCount > 0 && !savingAll && (
+                  <div className="flex items-center gap-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-md text-sm text-red-800 dark:text-red-200">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {failedSaveCount} wine{failedSaveCount > 1 ? 's' : ''} failed to save — the rest saved fine. Fix and click Save All again to retry just the failed ones.
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setWines([])} className="shrink-0">Clear All</Button>
+                  <Button
+                    onClick={handleSaveAll}
+                    disabled={savingAll || scanLoading || wines.some(w => w.enriching)}
+                    className="flex-1"
+                  >
+                    {savingAll
+                      ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</>
+                      : failedSaveCount > 0
+                        ? `Retry ${failedSaveCount} Failed`
+                        : `Save All ${wines.length} Wine${wines.length > 1 ? 's' : ''}`}
+                  </Button>
+                </div>
               </div>
             ) : (
               !scanLoading && !cameraActive && (

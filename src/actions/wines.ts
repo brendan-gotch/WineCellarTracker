@@ -1,8 +1,8 @@
 'use server'
 
 import { db } from '@/db'
-import { wines, type NewWine } from '@/db/schema'
-import { eq, desc, sql, and, inArray } from 'drizzle-orm'
+import { wines, drank_log, type NewWine } from '@/db/schema'
+import { eq, desc, sql, and, inArray, gt } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getSession } from '@/lib/session'
 import { computeSectionLabels, assignSection } from '@/lib/cellar-sections'
@@ -165,4 +165,85 @@ export async function applyGeoNormalization(ids: string[]) {
   }
   revalidatePath('/')
   return rows.length
+}
+
+export interface DuplicateCandidate {
+  id: string
+  winery: string
+  wine_name: string
+  vintage: number | null
+  non_vintage: boolean | null
+  format: string | null
+  quantity_remaining: number
+  quantity_added: number
+  price: number | null
+  created_at: Date
+  hasLogEntries: boolean
+}
+
+export async function previewDuplicates(): Promise<Array<{ key: string; wines: DuplicateCandidate[] }>> {
+  const userId = await requireUserId()
+  const activeWines = await db.select().from(wines).where(and(eq(wines.user_id, userId), gt(wines.quantity_remaining, 0)))
+  const logRows = await db.select({ wine_id: drank_log.wine_id }).from(drank_log).where(eq(drank_log.user_id, userId))
+  const loggedWineIds = new Set(logRows.map(r => r.wine_id))
+
+  const groups = new Map<string, DuplicateCandidate[]>()
+  for (const w of activeWines) {
+    const key = [
+      w.winery.toLowerCase().trim(),
+      w.wine_name.toLowerCase().trim(),
+      w.non_vintage ? 'nv' : (w.vintage ?? 'unk'),
+      w.format ?? '750ml',
+    ].join('|')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push({
+      id: w.id,
+      winery: w.winery,
+      wine_name: w.wine_name,
+      vintage: w.vintage,
+      non_vintage: w.non_vintage,
+      format: w.format,
+      quantity_remaining: w.quantity_remaining,
+      quantity_added: w.quantity_added,
+      price: w.price,
+      created_at: w.created_at,
+      hasLogEntries: loggedWineIds.has(w.id),
+    })
+  }
+
+  return Array.from(groups.entries())
+    .filter(([, group]) => group.length > 1)
+    .map(([key, group]) => ({
+      key,
+      wines: group.sort((a, b) => a.created_at.getTime() - b.created_at.getTime()),
+    }))
+}
+
+// Merges the mergeIds wines into keepId: sums quantities onto keepId, reassigns
+// any drank_log history off the merged-away rows first so it isn't lost, then deletes them.
+export async function mergeDuplicates(keepId: string, mergeIds: string[]): Promise<void> {
+  const userId = await requireUserId()
+  if (mergeIds.length === 0) return
+
+  const toMerge = await db.select().from(wines)
+    .where(and(eq(wines.user_id, userId), inArray(wines.id, mergeIds)))
+  if (toMerge.length === 0) return
+
+  const extraRemaining = toMerge.reduce((s, w) => s + w.quantity_remaining, 0)
+  const extraAdded = toMerge.reduce((s, w) => s + w.quantity_added, 0)
+
+  await db.update(drank_log)
+    .set({ wine_id: keepId })
+    .where(and(eq(drank_log.user_id, userId), inArray(drank_log.wine_id, mergeIds)))
+
+  await db.update(wines)
+    .set({
+      quantity_remaining: sql`${wines.quantity_remaining} + ${extraRemaining}`,
+      quantity_added: sql`${wines.quantity_added} + ${extraAdded}`,
+      updated_at: new Date(),
+    })
+    .where(and(eq(wines.id, keepId), eq(wines.user_id, userId)))
+
+  await db.delete(wines).where(and(eq(wines.user_id, userId), inArray(wines.id, mergeIds)))
+  revalidatePath('/')
 }
