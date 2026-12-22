@@ -164,6 +164,7 @@ export function AnalyticsDashboard({ wines, drankLog }: Props) {
         <div className="space-y-3">
           <h2 className="font-semibold">By Section</h2>
           <div className="rounded-lg border border-border overflow-hidden">
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b border-border">
                 <tr>
@@ -194,6 +195,7 @@ export function AnalyticsDashboard({ wines, drankLog }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}
@@ -324,6 +326,7 @@ export function AnalyticsDashboard({ wines, drankLog }: Props) {
         <div className="space-y-3">
           <h2 className="font-semibold">Most Valuable Holdings</h2>
           <div className="rounded-lg border border-border overflow-hidden">
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b border-border">
                 <tr>
@@ -353,6 +356,7 @@ export function AnalyticsDashboard({ wines, drankLog }: Props) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}

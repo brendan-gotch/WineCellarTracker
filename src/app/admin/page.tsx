@@ -77,6 +77,7 @@ export default async function AdminPage() {
       <div>
         <h2 className="text-base font-semibold mb-3">Accounts</h2>
         <div className="rounded-lg border border-border overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 border-b border-border">
               <tr>
@@ -112,6 +113,7 @@ export default async function AdminPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
 

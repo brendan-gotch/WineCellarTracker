@@ -312,8 +312,8 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
         {filtered.length} {filtered.length === 1 ? 'wine' : 'wines'} · {filtered.reduce((s, w) => s + w.quantity_remaining, 0)} bottles
       </div>
 
-      {/* Table */}
-      <div className="rounded-lg border border-border overflow-hidden">
+      {/* Table — desktop/tablet */}
+      <div className="hidden md:block rounded-lg border border-border overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 border-b border-border">
@@ -454,49 +454,98 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
             </tbody>
           </table>
         </div>
-        {/* Table footer: pagination */}
-        <div className="flex items-center justify-between px-4 py-3 border-t border-border text-sm text-muted-foreground bg-muted/30">
-          <div className="flex items-center gap-3">
-            {totalPages > 1 && (
-              <>
-                <button
-                  disabled={page === 0}
-                  onClick={() => setPage(p => p - 1)}
-                  className="disabled:opacity-40 hover:text-foreground transition-colors"
-                >← Prev</button>
-              </>
-            )}
-            <span>
-              {pageSize === 'all'
-                ? `Showing all ${filtered.length} wines.`
-                : `Showing ${filtered.length === 0 ? 0 : page * (pageSize as number) + 1}–${Math.min((page + 1) * (pageSize as number), filtered.length)} of ${filtered.length} wines.`
-              }
-            </span>
-            {totalPages > 1 && (
-              <button
-                disabled={page >= totalPages - 1}
-                onClick={() => setPage(p => p + 1)}
-                className="disabled:opacity-40 hover:text-foreground transition-colors"
-              >Next →</button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <span>Rows per page:</span>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => { setPageSize(v === 'all' ? 'all' : Number(v)); setPage(0) }}
-            >
-              <SelectTrigger className="w-[80px] h-7 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[50, 100, 200, 500].map(n => (
-                  <SelectItem key={n} value={String(n)}>{n}</SelectItem>
-                ))}
-                <SelectItem value="all">All</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <PaginationFooter
+          page={page} setPage={setPage} totalPages={totalPages}
+          pageSize={pageSize} setPageSize={setPageSize} filteredCount={filtered.length}
+        />
+      </div>
+
+      {/* Cards — mobile */}
+      <div className="md:hidden space-y-4">
+        <div className="space-y-2">
+          {filtered.length === 0 && (
+            <div className="text-center py-12 text-muted-foreground rounded-lg border border-border">
+              <WineIcon className="h-8 w-8 mx-auto mb-2 opacity-30" />
+              {isFiltered ? 'No wines match your filters' : 'Your cellar is empty — add some wines!'}
+            </div>
+          )}
+          {paged.map((wine) => {
+            const status = computeDrinkingStatus(wine.drinking_window_start, wine.drinking_window_end)
+            const sticker = computeStickerColor(wine.drinking_window_start, wine.drinking_window_end)
+            const s = DRINKING_STATUS_BADGE_STYLES[status]
+            const locationLine = [wine.region, wine.country].filter(Boolean).join(', ')
+            return (
+              <div
+                key={wine.id}
+                className="rounded-lg border border-border p-3 active:bg-muted/30 transition-colors cursor-pointer"
+                onClick={() => setDetailWine(wine)}
+              >
+                <div className="flex items-start gap-2.5">
+                  <span
+                    className={cn('mt-1 inline-block h-3 w-3 rounded-full shrink-0', sticker ? STICKER_COLORS[sticker] : 'bg-border')}
+                    title={sticker ? `Drink ${STICKER_YEAR_RANGES[sticker]}` : 'No drinking window set'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-mono text-xs text-muted-foreground shrink-0">
+                        {wine.non_vintage ? 'NV' : wine.vintage ?? '—'}
+                      </span>
+                      <span className="font-medium truncate">{wine.winery}</span>
+                      {verticalIndex.has(wine.id) && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            const vKey = verticalIndex.get(wine.id)!.key
+                            setFilterVerticalKey(prev => prev === vKey ? null : vKey)
+                            setPage(0)
+                          }}
+                          title={`Vertical · ${verticalIndex.get(wine.id)!.vintages.length} vintages`}
+                          className="shrink-0 text-violet-400"
+                        >
+                          <Layers className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {wine.wine_name}{wine.varietal_blend ? ` · ${wine.varietal_blend}` : ''}
+                    </div>
+                    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      <span style={{
+                        display: 'inline-flex', alignItems: 'center',
+                        background: s.background, color: s.color,
+                        borderRadius: '20px', fontSize: '11px', fontWeight: 500,
+                        padding: '2px 8px', whiteSpace: 'nowrap',
+                      }}>
+                        {DRINKING_STATUS_LABELS[status]}
+                      </span>
+                      {locationLine && (
+                        <span className="text-xs text-muted-foreground truncate">{locationLine}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 shrink-0 text-right">
+                    <span className="text-sm font-medium whitespace-nowrap">{wine.quantity_remaining}×{wine.format && wine.format !== '750ml' ? ` ${wine.format}` : ''}</span>
+                    {wine.price != null && (
+                      <span className="text-xs text-muted-foreground">${wine.price % 1 === 0 ? wine.price : wine.price.toFixed(2)}</span>
+                    )}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setDrankWine(wine) }}
+                      className="text-base leading-none mt-0.5"
+                      title="Drank it"
+                    >
+                      🍷
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <div className="rounded-lg border border-border">
+          <PaginationFooter
+            page={page} setPage={setPage} totalPages={totalPages}
+            pageSize={pageSize} setPageSize={setPageSize} filteredCount={filtered.length}
+          />
         </div>
       </div>
 
@@ -506,6 +555,59 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
       {detailWine && (
         <WineDetailSheet key={detailWine.id} wine={detailWine} open={true} sectionLabels={sectionLabels} allWines={wines} onClose={() => setDetailWine(null)} onDrank={() => { setDetailWine(null); setDrankWine(detailWine) }} onNavigate={(w) => setDetailWine(w)} />
       )}
+    </div>
+  )
+}
+
+function PaginationFooter({ page, setPage, totalPages, pageSize, setPageSize, filteredCount }: {
+  page: number
+  setPage: (updater: (p: number) => number) => void
+  totalPages: number
+  pageSize: number | 'all'
+  setPageSize: (v: number | 'all') => void
+  filteredCount: number
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3 border-t border-border text-sm text-muted-foreground bg-muted/30">
+      <div className="flex items-center gap-3 flex-wrap">
+        {totalPages > 1 && (
+          <button
+            disabled={page === 0}
+            onClick={() => setPage(p => p - 1)}
+            className="disabled:opacity-40 hover:text-foreground transition-colors"
+          >← Prev</button>
+        )}
+        <span>
+          {pageSize === 'all'
+            ? `Showing all ${filteredCount} wines.`
+            : `Showing ${filteredCount === 0 ? 0 : page * (pageSize as number) + 1}–${Math.min((page + 1) * (pageSize as number), filteredCount)} of ${filteredCount} wines.`
+          }
+        </span>
+        {totalPages > 1 && (
+          <button
+            disabled={page >= totalPages - 1}
+            onClick={() => setPage(p => p + 1)}
+            className="disabled:opacity-40 hover:text-foreground transition-colors"
+          >Next →</button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <span>Rows per page:</span>
+        <Select
+          value={String(pageSize)}
+          onValueChange={(v) => { setPageSize(v === 'all' ? 'all' : Number(v)); setPage(() => 0) }}
+        >
+          <SelectTrigger className="w-[80px] h-7 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[50, 100, 200, 500].map(n => (
+              <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+            ))}
+            <SelectItem value="all">All</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
     </div>
   )
 }
