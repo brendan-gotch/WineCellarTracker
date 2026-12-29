@@ -2,7 +2,7 @@
 
 import { db } from '@/db'
 import { api_keys } from '@/db/schema'
-import { eq, and, desc } from 'drizzle-orm'
+import { eq, and, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getSession } from '@/lib/session'
 import { generateApiKey } from '@/lib/api-keys'
@@ -11,6 +11,26 @@ async function requireUserId(): Promise<string> {
   const session = await getSession()
   if (!session) throw new Error('Not authenticated')
   return session.userId
+}
+
+// One-tap setup for when the api_keys table doesn't exist yet (schema changes normally
+// need `npm run db:push` from a machine with the DB credentials — this lets it be created
+// from the deployed app itself instead, so it doesn't require a computer).
+export async function ensureApiKeysTable(): Promise<void> {
+  await requireUserId()
+  await db.run(sql`
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL,
+      key_hash TEXT NOT NULL UNIQUE,
+      key_prefix TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      last_used_at INTEGER
+    )
+  `)
+  await db.run(sql`CREATE INDEX IF NOT EXISTS api_keys_user_id_idx ON api_keys(user_id)`)
+  revalidatePath('/settings')
 }
 
 export async function listApiKeys() {
