@@ -22,6 +22,7 @@ export function TopNav({ username, isAdmin }: Props) {
     { href: '/drank', label: 'Drank' },
     { href: '/analytics', label: 'Analytics' },
     { href: '/audit', label: 'Audit' },
+    { href: '/settings', label: 'Settings' },
     ...(isAdmin ? [{ href: '/admin', label: 'Admin' }] : []),
   ]
 

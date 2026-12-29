@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/session'
 
-const PUBLIC_PREFIXES = ['/login', '/signup', '/api/auth/']
+const PUBLIC_PREFIXES = ['/login', '/signup', '/api/auth/', '/api/v1/']
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl

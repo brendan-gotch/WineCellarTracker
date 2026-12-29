@@ -76,6 +76,18 @@ export const collectionSummaries = sqliteTable('collection_summaries', {
   wine_count: integer('wine_count').notNull(),
 })
 
+export const api_keys = sqliteTable('api_keys', {
+  id:            text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  user_id:       text('user_id').notNull().references(() => users.id),
+  name:          text('name').notNull(),
+  key_hash:      text('key_hash').notNull().unique(),
+  key_prefix:    text('key_prefix').notNull(),
+  created_at:    integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  last_used_at:  integer('last_used_at', { mode: 'timestamp' }),
+}, (t) => ({
+  userIdx: index('api_keys_user_id_idx').on(t.user_id),
+}))
+
 export type Wine = typeof wines.$inferSelect
 export type NewWine = typeof wines.$inferInsert
 export type DrankLog = typeof drank_log.$inferSelect
@@ -83,3 +95,4 @@ export type NewDrankLog = typeof drank_log.$inferInsert
 export type User = typeof users.$inferSelect
 export type SystemAlert = typeof system_alerts.$inferSelect
 export type CollectionSummary = typeof collectionSummaries.$inferSelect
+export type ApiKey = typeof api_keys.$inferSelect
