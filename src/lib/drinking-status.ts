@@ -55,3 +55,16 @@ export const DRINKING_STATUS_BADGE_STYLES: Record<DrinkingStatus, { background: 
   overdue:   { background: 'var(--badge-declining-bg)',   color: 'var(--badge-declining-text)' },
   unknown:   { background: 'var(--badge-unknown-bg)',     color: 'var(--badge-unknown-text)' },
 }
+
+const LOW_CONFIDENCE_THRESHOLD = 0.6
+
+// A wine's drinking window is "low confidence" when the AI had no real evidence to
+// go on — pure estimation from varietal/region/producer alone — surfaced so a guess
+// doesn't look as authoritative as a cited critic window.
+export function isLowWindowConfidence(aiConfidence: Record<string, number> | null | undefined): boolean {
+  if (!aiConfidence) return false
+  const start = aiConfidence.drinking_window_start
+  const end = aiConfidence.drinking_window_end
+  if (start == null && end == null) return false
+  return (start ?? 1) < LOW_CONFIDENCE_THRESHOLD || (end ?? 1) < LOW_CONFIDENCE_THRESHOLD
+}

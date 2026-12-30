@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Loader2, RefreshCw, Sparkles, MapPinned, Copy } from 'lucide-react'
-import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization, updateWine, previewDuplicates, mergeDuplicates, type DuplicateCandidate } from '@/actions/wines'
+import { Loader2, RefreshCw, Sparkles, MapPinned, Copy, ListChecks } from 'lucide-react'
+import { previewSectionReassignment, applySectionReassignment, updateWineFact, previewGeoNormalization, applyGeoNormalization, updateWine, previewDuplicates, mergeDuplicates, previewWindowConsistency, type DuplicateCandidate, type WindowInconsistency } from '@/actions/wines'
 import { apiHeaders } from '@/lib/api-auth'
 import type { Wine } from '@/db/schema'
 
@@ -238,7 +238,7 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
     for (let i = 0; i < activeWines.length; i += CONCURRENCY) {
       await Promise.all(activeWines.slice(i, i + CONCURRENCY).map(async (wine) => {
         try {
-          const { drinking_window_start, drinking_window_end, ai_confidence, ...rest } = wine as any
+          const { drinking_window_start, drinking_window_end, drinking_window_rationale, ai_confidence, ...rest } = wine as any
           const res = await fetch('/api/enrich-wine', {
             method: 'POST',
             headers: apiHeaders(),
@@ -254,7 +254,12 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
                 ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
                 ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
               }
-              await updateWine(wine.id, { drinking_window_start: newStart, drinking_window_end: newEnd, ai_confidence: mergedConfidence })
+              await updateWine(wine.id, {
+                drinking_window_start: newStart,
+                drinking_window_end: newEnd,
+                drinking_window_rationale: data.drinking_window_rationale ?? null,
+                ai_confidence: mergedConfidence,
+              })
               setChanged(c => c + 1)
             }
           }
@@ -292,6 +297,52 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
     <p className="text-sm text-green-600 dark:text-green-400">
       ✓ Done — {changed} window{changed === 1 ? '' : 's'} updated{errors > 0 ? `, ${errors} failed` : ''}.
     </p>
+  )
+}
+
+function WindowConsistencyTool() {
+  const [state, setState] = useState<'idle' | 'checking' | 'done'>('idle')
+  const [flags, setFlags] = useState<WindowInconsistency[]>([])
+
+  const run = async () => {
+    setState('checking')
+    const result = await previewWindowConsistency()
+    setFlags(result)
+    setState('done')
+  }
+
+  if (state === 'idle') return (
+    <Button variant="outline" onClick={run} className="flex items-center gap-2">
+      <ListChecks className="h-4 w-4" /> Check Vertical Consistency
+    </Button>
+  )
+  if (state === 'checking') return <Button variant="outline" disabled><Loader2 className="h-4 w-4 animate-spin mr-2" />Checking...</Button>
+
+  if (flags.length === 0) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-green-600 dark:text-green-400">✓ No inconsistencies found across your verticals.</p>
+        <Button variant="outline" size="sm" onClick={() => setState('idle')}>Check Again</Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-medium">{flags.length} potential inconsistenc{flags.length === 1 ? 'y' : 'ies'} found:</p>
+      <div className="space-y-2 max-h-72 overflow-y-auto">
+        {flags.map((f, i) => (
+          <div key={i} className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm">
+            <div className="font-medium">{f.winery} — {f.wine_name}</div>
+            <div className="text-muted-foreground text-xs mt-1">
+              {f.newerVintage}: {f.newerWindow} vs. {f.olderVintage}: {f.olderWindow}
+            </div>
+            <div className="text-amber-700 dark:text-amber-300 text-xs mt-1">{f.note}</div>
+          </div>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" onClick={() => setState('idle')}>Check Again</Button>
+    </div>
   )
 }
 
@@ -400,6 +451,11 @@ export function CellarToolsPanel({ wines }: { wines: Wine[] }) {
         <div className="font-medium text-sm mb-1">Recompute All Drinking Windows</div>
         <div className="text-xs text-muted-foreground mb-3">Re-researches the drinking window for every wine using the improved format-aware logic (magnums and larger age more slowly). Worth running once after this update, especially if you have any larger-format bottles. Runs 2 at a time — may take a few minutes.</div>
         <RecomputeWindowsTool wines={wines} />
+      </div>
+      <div className="border-t border-border/50 pt-4">
+        <div className="font-medium text-sm mb-1">Check Vertical Consistency</div>
+        <div className="text-xs text-muted-foreground mb-3">Flags wines where a younger vintage of the same wine is set to be ready noticeably sooner than an older one already in your cellar — worth a manual look, not auto-corrected.</div>
+        <WindowConsistencyTool />
       </div>
       <div className="border-t border-border/50 pt-4">
         <div className="font-medium text-sm mb-1">Refresh All "Why Interesting" Facts</div>

@@ -33,6 +33,7 @@ export const wines = sqliteTable('wines', {
   cellar_section:        text('cellar_section'),
   drinking_window_start: integer('drinking_window_start'),
   drinking_window_end:   integer('drinking_window_end'),
+  drinking_window_rationale: text('drinking_window_rationale'),
   priority:              text('priority').default('medium'),
   price:                 real('price'),
   notes:                 text('notes'),

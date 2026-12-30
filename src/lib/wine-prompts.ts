@@ -24,19 +24,16 @@ IMPORTANT: For every field NOT supplied in the known information, you MUST retur
    c. If still sparse: "[region] [varietal] [vintage] vintage report" — fall back to the specific growing-season conditions for that region and year (a warm/ripe vintage drinks earlier and peaks sooner; a cooler, more structured vintage needs more patience and holds longer).
 
    Weigh these factors, in order of impact:
-   - An actual published window for this exact wine/vintage — use it as the anchor, adjusted only for format (below).
+   - An actual published window for this exact wine/vintage — use it as the anchor. If more than one independent critic has published a window for it, reconcile them explicitly rather than silently picking one (see the rationale instruction below).
    - That specific vintage's quality/conditions in that region.
    - Producer style and reputation (fruit-forward/early-drinking vs. structured/age-worthy).
    - Varietal aging profile (e.g. Pinot Noir commonly 5–12 years from vintage depending on producer weight; Cabernet Sauvignon/Nebbiolo/Barolo often 10–25+ years; delicate whites and rosé usually within 1–5 years).
-   - BOTTLE FORMAT (check the "format" field in KNOWN INFORMATION) — larger formats age MORE SLOWLY than a standard 750ml because of a better wine-to-oxygen ratio in the bottle, so shift the ENTIRE window later for both start and end:
-     - 375ml (half bottle): ages faster — shift the window ~1–2 years EARLIER than 750ml.
-     - 750ml / 1L: baseline, no shift.
-     - 1.5L (magnum): shift +2–3 years LATER.
-     - 3L (double magnum): shift +3–5 years LATER.
-     - 4.5L, 5L, 6L and larger: shift +5–8 years LATER — these age the slowest by far and reward real patience.
-     Never give a magnum-or-larger format the same window you'd give a 750ml of the same wine — the shift must be visible in the numbers you return.
 
-   ALWAYS return a window. If nothing concrete turns up, reason from varietal + region + vintage + producer + format as a last resort, and reflect that in a lower confidence score rather than skipping the adjustment.
+   IMPORTANT — IGNORE BOTTLE FORMAT: return the window as if this were a STANDARD 750ML BOTTLE, regardless of what the "format" field in KNOWN INFORMATION says. Do not adjust for magnum/half-bottle/large-format aging yourself — the app applies a fixed, deterministic adjustment for that after you respond. Research and reason about the wine itself only.
+
+   ALWAYS return a window. If nothing concrete turns up, reason from varietal + region + vintage + producer as a last resort, and reflect that in a lower confidence score.
+
+   Also return "drinking_window_rationale": a short note (under 25 words) on what the window is actually based on, e.g. "Vinous: 2024–2032 for the 2019", "Galloni 2027–41, Dunnuck ~2026–48 — used the overlap", or "No published window found; estimated from Russian River Pinot Noir norms and the producer's fruit-forward style." Always include one, even for a pure estimate — never null.
 
 3. PRICE — one search for current retail/market price in USD. If exact wine is hard to find, use the producer's range as a baseline.
 
@@ -64,6 +61,7 @@ RESPOND WITH VALID JSON ONLY, no markdown, no explanation:
   "region": string | null,
   "drinking_window_start": number | null,
   "drinking_window_end": number | null,
+  "drinking_window_rationale": string | null,
   "price": number | null,
   "why_interesting": string | null,
   "perfect_pairing": string | null,

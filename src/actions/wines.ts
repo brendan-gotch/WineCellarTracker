@@ -8,9 +8,25 @@ import { getSession } from '@/lib/session'
 import { computeSectionLabels, assignSection } from '@/lib/cellar-sections'
 import { normalizeCountry, normalizeRegion } from '@/lib/geo-normalize'
 
+let rationaleColumnChecked = false
+
+// Self-healing: the drinking_window_rationale column may not exist yet on
+// older databases. Attempt the ALTER once per warm server instance; the
+// actual schema change only needs to succeed once, ever, across all instances.
+async function ensureRationaleColumn() {
+  if (rationaleColumnChecked) return
+  rationaleColumnChecked = true
+  try {
+    await db.run(sql`ALTER TABLE wines ADD COLUMN drinking_window_rationale TEXT`)
+  } catch {
+    // Column already exists (expected after the first successful run) — ignore.
+  }
+}
+
 async function requireUserId(): Promise<string> {
   const session = await getSession()
   if (!session) throw new Error('Not authenticated')
+  await ensureRationaleColumn()
   return session.userId
 }
 
@@ -246,4 +262,57 @@ export async function mergeDuplicates(keepId: string, mergeIds: string[]): Promi
 
   await db.delete(wines).where(and(eq(wines.user_id, userId), inArray(wines.id, mergeIds)))
   revalidatePath('/')
+}
+
+export interface WindowInconsistency {
+  winery: string
+  wine_name: string
+  olderVintage: number
+  olderWindow: string
+  newerVintage: number
+  newerWindow: string
+  note: string
+}
+
+// Diagnostic only — no "apply" step, since fixing a flagged pair requires judgment
+// (vintage quality genuinely varies) rather than a deterministic correction. Flags
+// when a newer vintage of the same wine is set to be ready meaningfully sooner than
+// an older vintage of it already in the cellar.
+export async function previewWindowConsistency(): Promise<WindowInconsistency[]> {
+  const userId = await requireUserId()
+  const activeWines = await db.select().from(wines).where(and(eq(wines.user_id, userId), gt(wines.quantity_remaining, 0)))
+
+  const groups = new Map<string, typeof activeWines>()
+  for (const w of activeWines) {
+    if (w.non_vintage || w.vintage == null || w.drinking_window_start == null) continue
+    const key = `${w.winery.toLowerCase().trim()}|${w.wine_name.toLowerCase().trim()}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(w)
+  }
+
+  const flags: WindowInconsistency[] = []
+  for (const group of Array.from(groups.values())) {
+    if (group.length < 2) continue
+    const sorted = group.slice().sort((a, b) => (a.vintage ?? 0) - (b.vintage ?? 0))
+    for (let i = 0; i < sorted.length - 1; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        const older = sorted[i]
+        const newer = sorted[j]
+        if (older.drinking_window_start == null || newer.drinking_window_start == null) continue
+        const gapYears = older.drinking_window_start - newer.drinking_window_start
+        if (gapYears > 1) {
+          flags.push({
+            winery: older.winery,
+            wine_name: older.wine_name,
+            olderVintage: older.vintage!,
+            olderWindow: `${older.drinking_window_start}–${older.drinking_window_end ?? '?'}`,
+            newerVintage: newer.vintage!,
+            newerWindow: `${newer.drinking_window_start}–${newer.drinking_window_end ?? '?'}`,
+            note: `The ${newer.vintage} is set to be ready ${gapYears} year${gapYears === 1 ? '' : 's'} before the ${older.vintage} — worth a second look.`,
+          })
+        }
+      }
+    }
+  }
+  return flags
 }

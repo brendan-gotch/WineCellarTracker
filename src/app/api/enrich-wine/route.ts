@@ -6,6 +6,7 @@ import { checkApiAuth } from '@/lib/api-auth'
 import { logSystemAlert } from '@/lib/alerts'
 import { getCollectionSummary } from '@/lib/collection-summary'
 import { getSession } from '@/lib/session'
+import { applyFormatShift } from '@/lib/format-aging'
 
 export const maxDuration = 180
 
@@ -60,7 +61,16 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      return NextResponse.json(JSON.parse(jsonStr))
+      const parsed = JSON.parse(jsonStr)
+      // Format aging is applied deterministically in code, not left to the model —
+      // Claude researches the 750ml-equivalent window; we shift it here for the
+      // wine's actual format so every wine of the same format is treated identically.
+      if (parsed.drinking_window_start != null || parsed.drinking_window_end != null) {
+        const shifted = applyFormatShift(parsed.drinking_window_start, parsed.drinking_window_end, known.format)
+        parsed.drinking_window_start = shifted.start
+        parsed.drinking_window_end = shifted.end
+      }
+      return NextResponse.json(parsed)
     } catch {
       console.error('[enrich-wine] JSON parse failed. Raw response:', raw.slice(0, 500))
       return NextResponse.json({})

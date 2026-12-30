@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { apiHeaders } from '@/lib/api-auth'
 import { RefreshCw, Layers } from 'lucide-react'
 import { computeVerticals, indexVerticals } from '@/lib/verticals'
-import { computeDrinkingStatus, DRINKING_STATUS_LABELS, DRINKING_STATUS_BADGE_STYLES } from '@/lib/drinking-status'
+import { computeDrinkingStatus, DRINKING_STATUS_LABELS, DRINKING_STATUS_BADGE_STYLES, isLowWindowConfidence } from '@/lib/drinking-status'
 
 interface Props {
   wine: Wine
@@ -32,6 +32,8 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
   const [localPairing, setLocalPairing] = useState<string | null | undefined>(undefined)
   const [recomputingWindow, setRecomputingWindow] = useState(false)
   const [localWindow, setLocalWindow] = useState<{ start: number | null; end: number | null } | undefined>(undefined)
+  const [localRationale, setLocalRationale] = useState<string | null | undefined>(undefined)
+  const [localConfidence, setLocalConfidence] = useState<Record<string, number> | null | undefined>(undefined)
 
   const vertical = useMemo(() => {
     if (!allWines?.length) return null
@@ -44,6 +46,9 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
   const displayPairing = localPairing !== undefined ? localPairing : wine.perfect_pairing
   const displayWindowStart = localWindow !== undefined ? localWindow.start : wine.drinking_window_start
   const displayWindowEnd = localWindow !== undefined ? localWindow.end : wine.drinking_window_end
+  const displayRationale = localRationale !== undefined ? localRationale : wine.drinking_window_rationale
+  const displayConfidence = localConfidence !== undefined ? localConfidence : wine.ai_confidence
+  const lowWindowConfidence = isLowWindowConfidence(displayConfidence)
 
   const refreshFact = async () => {
     setRefreshingFact(true)
@@ -74,7 +79,7 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
   const recomputeWindow = async () => {
     setRecomputingWindow(true)
     try {
-      const { drinking_window_start, drinking_window_end, ai_confidence, ...rest } = wine as any
+      const { drinking_window_start, drinking_window_end, drinking_window_rationale, ai_confidence, ...rest } = wine as any
       const res = await fetch('/api/enrich-wine', {
         method: 'POST',
         headers: apiHeaders(),
@@ -84,15 +89,19 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
       if (data.drinking_window_start != null || data.drinking_window_end != null) {
         const newStart = data.drinking_window_start ?? null
         const newEnd = data.drinking_window_end ?? null
+        const newRationale = data.drinking_window_rationale ?? null
         setLocalWindow({ start: newStart, end: newEnd })
+        setLocalRationale(newRationale)
         const mergedConfidence = {
           ...(ai_confidence ?? {}),
           ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
           ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
         }
+        setLocalConfidence(mergedConfidence)
         await updateWine(wine.id, {
           drinking_window_start: newStart,
           drinking_window_end: newEnd,
+          drinking_window_rationale: newRationale,
           ai_confidence: mergedConfidence,
         })
       }
@@ -154,12 +163,20 @@ export function WineDetailSheet({ wine, open, onClose, onDrank, sectionLabels, a
                   >
                     <RefreshCw className={cn('h-3 w-3', recomputingWindow && 'animate-spin')} />
                   </button>
+                  {lowWindowConfidence && (
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400" title="Low confidence — no strong source found, this is mostly an estimate">
+                      ~ low confidence
+                    </span>
+                  )}
                 </div>
                 <div>
                   {displayWindowStart
                     ? `${displayWindowStart}–${displayWindowEnd ?? '?'}`
                     : <span className="text-muted-foreground/40">—</span>}
                 </div>
+                {displayRationale && (
+                  <div className="text-xs text-muted-foreground/70 mt-0.5">{displayRationale}</div>
+                )}
               </div>
               <Detail label="Price" value={wine.price != null ? `$${wine.price % 1 === 0 ? wine.price : wine.price.toFixed(2)}` : null} />
             </div>

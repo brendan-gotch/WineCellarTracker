@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useRef } from 'react'
 import { Wine } from '@/db/schema'
-import { computeDrinkingStatus, DRINKING_STATUS_LABELS, DRINKING_STATUS_BADGE_STYLES } from '@/lib/drinking-status'
+import { computeDrinkingStatus, DRINKING_STATUS_LABELS, DRINKING_STATUS_BADGE_STYLES, isLowWindowConfidence } from '@/lib/drinking-status'
 import { DrankItDialog } from '@/components/drank/DrankItDialog'
 import { WineDetailSheet } from './WineDetailSheet'
 import { Input } from '@/components/ui/input'
@@ -343,6 +343,7 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
               {paged.map((wine) => {
                 const status = computeDrinkingStatus(wine.drinking_window_start, wine.drinking_window_end)
                 const sticker = computeStickerColor(wine.drinking_window_start, wine.drinking_window_end)
+                const lowConfidence = isLowWindowConfidence(wine.ai_confidence)
                 return (
                   <tr
                     key={wine.id}
@@ -353,7 +354,8 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
                       {sticker ? (
                         <span
                           className={cn('inline-block h-3.5 w-3.5 rounded-full shrink-0', STICKER_COLORS[sticker])}
-                          title={`Drink ${STICKER_YEAR_RANGES[sticker]}`}
+                          style={lowConfidence ? { outline: '1.5px dashed currentColor', outlineOffset: '2px' } : undefined}
+                          title={`Drink ${STICKER_YEAR_RANGES[sticker]}${lowConfidence ? ' · low confidence estimate' : ''}`}
                         />
                       ) : (
                         <span className="inline-block h-3.5 w-3.5 rounded-full bg-border shrink-0" title="No drinking window set" />
@@ -472,6 +474,7 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
           {paged.map((wine) => {
             const status = computeDrinkingStatus(wine.drinking_window_start, wine.drinking_window_end)
             const sticker = computeStickerColor(wine.drinking_window_start, wine.drinking_window_end)
+            const lowConfidence = isLowWindowConfidence(wine.ai_confidence)
             const s = DRINKING_STATUS_BADGE_STYLES[status]
             const locationLine = [wine.region, wine.country].filter(Boolean).join(', ')
             return (
@@ -483,7 +486,8 @@ export function CellarGrid({ wines, sectionLabels }: Props) {
                 <div className="flex items-start gap-2.5">
                   <span
                     className={cn('mt-1 inline-block h-3 w-3 rounded-full shrink-0', sticker ? STICKER_COLORS[sticker] : 'bg-border')}
-                    title={sticker ? `Drink ${STICKER_YEAR_RANGES[sticker]}` : 'No drinking window set'}
+                    style={lowConfidence ? { outline: '1.5px dashed currentColor', outlineOffset: '2px' } : undefined}
+                    title={(sticker ? `Drink ${STICKER_YEAR_RANGES[sticker]}` : 'No drinking window set') + (lowConfidence ? ' · low confidence estimate' : '')}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-1.5">
