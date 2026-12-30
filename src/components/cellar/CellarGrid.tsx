@@ -55,9 +55,11 @@ function InlineEdit({ value, onSave, type = 'text', display, className }: {
       <input
         autoFocus
         type={type}
+        inputMode={type === 'number' ? 'numeric' : undefined}
         value={draft}
         className="w-full min-w-[60px] border border-primary rounded px-1 py-0.5 text-sm bg-background focus:outline-none"
         onChange={e => setDraft(e.target.value)}
+        onFocus={e => e.target.select()}
         onBlur={commit}
         onClick={e => e.stopPropagation()}
         onKeyDown={e => {
