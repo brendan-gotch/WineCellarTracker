@@ -221,18 +221,30 @@ function RefreshFactsTool({ wines }: { wines: Wine[] }) {
   )
 }
 
+type WindowChange = {
+  id: string
+  label: string
+  oldStart: number | null
+  oldEnd: number | null
+  newStart: number | null
+  newEnd: number | null
+  rationale: string | null
+  confidence: Record<string, number>
+}
+
 function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
-  const [state, setState] = useState<'idle' | 'running' | 'done'>('idle')
+  const [state, setState] = useState<'idle' | 'running' | 'preview' | 'applying' | 'done'>('idle')
   const [progress, setProgress] = useState({ done: 0, total: 0 })
   const [errors, setErrors] = useState(0)
-  const [changed, setChanged] = useState(0)
+  const [applied, setApplied] = useState(0)
+  const [changes, setChanges] = useState<WindowChange[]>([])
 
   const run = async () => {
     const activeWines = wines.filter(w => w.quantity_remaining > 0)
     setState('running')
     setProgress({ done: 0, total: activeWines.length })
     setErrors(0)
-    setChanged(0)
+    const found: WindowChange[] = []
 
     const CONCURRENCY = 2
     for (let i = 0; i < activeWines.length; i += CONCURRENCY) {
@@ -249,18 +261,20 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
             const newStart = data.drinking_window_start ?? null
             const newEnd = data.drinking_window_end ?? null
             if (newStart !== drinking_window_start || newEnd !== drinking_window_end) {
-              const mergedConfidence = {
-                ...(ai_confidence ?? {}),
-                ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
-                ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
-              }
-              await updateWine(wine.id, {
-                drinking_window_start: newStart,
-                drinking_window_end: newEnd,
-                drinking_window_rationale: data.drinking_window_rationale ?? null,
-                ai_confidence: mergedConfidence,
+              found.push({
+                id: wine.id,
+                label: `${wine.non_vintage ? 'NV' : wine.vintage ?? '?'} ${wine.winery} ${wine.wine_name}`,
+                oldStart: drinking_window_start ?? null,
+                oldEnd: drinking_window_end ?? null,
+                newStart,
+                newEnd,
+                rationale: data.drinking_window_rationale ?? null,
+                confidence: {
+                  ...(ai_confidence ?? {}),
+                  ...(data.ai_confidence?.drinking_window_start != null ? { drinking_window_start: data.ai_confidence.drinking_window_start } : {}),
+                  ...(data.ai_confidence?.drinking_window_end != null ? { drinking_window_end: data.ai_confidence.drinking_window_end } : {}),
+                },
               })
-              setChanged(c => c + 1)
             }
           }
         } catch {
@@ -268,6 +282,21 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
         }
         setProgress(p => ({ ...p, done: p.done + 1 }))
       }))
+    }
+    setChanges(found)
+    setState('preview')
+  }
+
+  const apply = async () => {
+    setState('applying')
+    for (const c of changes) {
+      await updateWine(c.id, {
+        drinking_window_start: c.newStart,
+        drinking_window_end: c.newEnd,
+        drinking_window_rationale: c.rationale,
+        ai_confidence: c.confidence,
+      })
+      setApplied(n => n + 1)
     }
     setState('done')
   }
@@ -293,10 +322,39 @@ function RecomputeWindowsTool({ wines }: { wines: Wine[] }) {
     </div>
   )
 
-  return (
+  if (state === 'applying') return <Button disabled><Loader2 className="h-4 w-4 animate-spin mr-2" />Applying {applied}/{changes.length}...</Button>
+
+  if (state === 'done') return (
     <p className="text-sm text-green-600 dark:text-green-400">
-      ✓ Done — {changed} window{changed === 1 ? '' : 's'} updated{errors > 0 ? `, ${errors} failed` : ''}.
+      ✓ Done — {applied} window{applied === 1 ? '' : 's'} updated{errors > 0 ? `, ${errors} failed` : ''}.
     </p>
+  )
+
+  // preview
+  if (changes.length === 0) {
+    return <p className="text-sm text-muted-foreground">No windows changed{errors > 0 ? ` (${errors} failed to recompute)` : ''} — ran against {progress.total} wines.</p>
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-medium">{changes.length} window{changes.length === 1 ? '' : 's'} would change:</p>
+      <div className="space-y-2 max-h-80 overflow-y-auto">
+        {changes.map(c => (
+          <div key={c.id} className="rounded-lg border border-border p-3 text-sm">
+            <div className="font-medium">{c.label}</div>
+            <div className="text-muted-foreground mt-1">
+              {c.oldStart ? `${c.oldStart}–${c.oldEnd ?? '?'}` : '—'}
+              {' → '}
+              <span className="font-medium text-primary">{c.newStart ? `${c.newStart}–${c.newEnd ?? '?'}` : '—'}</span>
+            </div>
+            {c.rationale && <div className="text-xs text-muted-foreground/70 mt-1">{c.rationale}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => setState('idle')}>Cancel</Button>
+        <Button onClick={apply}>Apply {changes.length} Change{changes.length === 1 ? '' : 's'}</Button>
+      </div>
+    </div>
   )
 }
 
